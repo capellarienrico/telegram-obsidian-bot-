@@ -1,0 +1,535 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Zen Review | Screenshot to Obsidian</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            obsidian: {
+              950: '#0d0d0f',
+              900: '#141416',
+              800: '#1c1c22',
+              700: '#282832',
+              600: '#3a3a48',
+              purple: '#7b5eea',
+              accent: '#8b5cf6'
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body { background-color: #0d0d0f; color: #f4f4f5; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; overflow: hidden; height: 100vh; }
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: #141416; }
+    ::-webkit-scrollbar-thumb { background: #282832; border-radius: 3px; }
+    .kbd {
+      background: #27272a;
+      border: 1px solid #3f3f46;
+      border-bottom: 2px solid #52525b;
+      border-radius: 4px;
+      padding: 2px 6px;
+      font-size: 11px;
+      font-family: monospace;
+      color: #d4d4d8;
+    }
+  </style>
+</head>
+<body class="flex flex-col h-screen select-none">
+
+  <!-- Top Header / Navigation -->
+  <header class="bg-obsidian-900 border-b border-obsidian-700/80 px-6 py-3 flex items-center justify-between z-30 shrink-0">
+    <div class="flex items-center gap-4">
+      <div class="flex items-center gap-2 font-bold text-white tracking-wide text-sm">
+        <i class="fa-solid fa-bolt text-purple-400"></i>
+        <span>MODO ZEN REVIEW</span>
+      </div>
+      
+      <div class="h-4 w-px bg-zinc-700"></div>
+
+      <!-- App Filter -->
+      <div class="flex items-center gap-2 text-xs">
+        <span class="text-zinc-400">Filtrar:</span>
+        <select id="filter-app" onchange="onFilterChange()" class="bg-obsidian-800 border border-obsidian-700 text-zinc-200 rounded px-2.5 py-1 text-xs focus:outline-none focus:border-purple-500">
+          <option value="ALL">Todos os Apps (1721)</option>
+        </select>
+      </div>
+
+      <!-- Progress Indicator -->
+      <div class="text-xs text-zinc-400 font-mono">
+        <span id="current-idx">0</span> de <span id="total-count">0</span>
+      </div>
+    </div>
+
+    <!-- Counters & Save Button -->
+    <div class="flex items-center gap-4">
+      <div class="flex items-center gap-3 text-xs">
+        <span class="text-emerald-400 font-medium"><i class="fa-solid fa-check mr-1"></i><span id="stat-approved">0</span> aprovados</span>
+        <span class="text-red-400 font-medium"><i class="fa-solid fa-xmark mr-1"></i><span id="stat-rejected">0</span> rejeitados</span>
+      </div>
+
+      <button id="btn-sync" onclick="syncApproved()" class="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-1.5 rounded-lg text-xs font-semibold shadow-lg shadow-emerald-900/30 transition">
+        <i class="fa-solid fa-cloud-arrow-up"></i>
+        <span>Subir Aprovados no Obsidian (<span id="btn-sync-count">0</span>)</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Progress Bar (Thin) -->
+  <div class="w-full bg-zinc-900 h-1 shrink-0">
+    <div id="progress-bar" class="bg-gradient-to-r from-purple-500 to-indigo-500 h-full transition-all duration-200" style="width: 0%"></div>
+  </div>
+
+  <!-- Main Split Screen (Full viewport height) -->
+  <main class="flex-1 flex flex-col md:flex-row overflow-hidden relative">
+
+    <!-- Loading State -->
+    <div id="loading" class="absolute inset-0 z-40 bg-obsidian-950 flex flex-col items-center justify-center gap-3">
+      <i class="fa-solid fa-circle-notch fa-spin text-4xl text-purple-500"></i>
+      <p class="text-sm text-zinc-400">Carregando screenshots para o Modo Zen...</p>
+    </div>
+
+    <!-- Empty State -->
+    <div id="empty-state" class="hidden absolute inset-0 z-30 bg-obsidian-950 flex flex-col items-center justify-center text-center p-6">
+      <i class="fa-solid fa-circle-check text-6xl text-emerald-400 mb-4"></i>
+      <h2 class="text-2xl font-bold text-white mb-2">Revisão Concluída!</h2>
+      <p class="text-zinc-400 max-w-md text-sm mb-6">Você revisou todos os prints deste filtro. Clique abaixo para salvar os aprovados diretamente no Obsidian.</p>
+      <button onclick="syncApproved()" class="bg-emerald-600 hover:bg-emerald-500 text-white px-6 py-2.5 rounded-xl font-semibold shadow-xl transition">
+        Subir Aprovados Agora
+      </button>
+    </div>
+
+    <!-- Left: Fullscreen Screenshot Preview -->
+    <section class="flex-1 bg-black/60 flex items-center justify-center p-4 relative overflow-hidden group">
+      <img id="main-img" src="" alt="Screenshot" class="max-h-[82vh] max-w-full object-contain rounded-lg shadow-2xl transition duration-150">
+      
+      <!-- Current Badge on Image -->
+      <div id="img-badge" class="absolute top-6 left-6 px-3 py-1 rounded-full text-xs font-semibold backdrop-blur-md bg-black/70 border border-white/10 text-white flex items-center gap-2">
+        <span id="badge-app">App</span>
+        <span class="text-zinc-500">•</span>
+        <span id="badge-size" class="text-zinc-400 font-mono">0 KB</span>
+      </div>
+
+      <!-- Status Watermark (when decided) -->
+      <div id="decision-stamp" class="hidden absolute inset-0 flex items-center justify-center pointer-events-none">
+        <span id="stamp-text" class="text-5xl font-black uppercase tracking-widest px-8 py-3 rounded-2xl border-4 backdrop-blur-md"></span>
+      </div>
+    </section>
+
+    <!-- Right: AI Analysis & Editor Panel -->
+    <aside class="w-full md:w-[420px] lg:w-[460px] bg-obsidian-900 border-l border-obsidian-700/80 flex flex-col justify-between shrink-0 p-5 overflow-y-auto">
+      
+      <div class="space-y-4">
+        <!-- Status indicator -->
+        <div class="flex items-center justify-between">
+          <span id="ai-status-badge" class="text-xs font-medium px-2.5 py-0.5 rounded-full bg-zinc-800 text-zinc-400 border border-zinc-700">
+            Aguardando Análise
+          </span>
+          <button onclick="analyzeCurrent()" id="btn-analyze-curr" class="text-xs bg-purple-600/20 hover:bg-purple-600/30 text-purple-300 border border-purple-500/30 px-3 py-1 rounded transition flex items-center gap-1.5">
+            <i class="fa-solid fa-sparkles"></i>
+            <span>Analisar com IA <span class="kbd text-[10px] ml-1">Espaço</span></span>
+          </button>
+        </div>
+
+        <!-- Title -->
+        <div>
+          <label class="block text-xs font-medium text-zinc-400 mb-1">Título da Nota</label>
+          <input type="text" id="edit-title" class="w-full bg-obsidian-800 border border-obsidian-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-purple-500">
+        </div>
+
+        <!-- Destination Folder -->
+        <div>
+          <label class="block text-xs font-medium text-zinc-400 mb-1">Pasta no Obsidian</label>
+          <select id="edit-folder" class="w-full bg-obsidian-800 border border-obsidian-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-purple-500">
+          </select>
+        </div>
+
+        <!-- Tags -->
+        <div>
+          <label class="block text-xs font-medium text-zinc-400 mb-1">Tags</label>
+          <input type="text" id="edit-tags" placeholder="tag1, tag2" class="w-full bg-obsidian-800 border border-obsidian-700 rounded-lg px-3 py-2 text-xs text-zinc-300 focus:outline-none focus:border-purple-500">
+        </div>
+
+        <!-- Summary & Actions Box -->
+        <div>
+          <label class="block text-xs font-medium text-zinc-400 mb-1">Resumo & Ações da IA</label>
+          <div id="ai-summary-box" class="bg-obsidian-950 border border-obsidian-700/60 rounded-lg p-3 text-xs text-zinc-300 space-y-2 min-h-[110px] max-h-[220px] overflow-y-auto">
+            <p class="text-zinc-500 italic">Pressione <span class="kbd">Espaço</span> ou o botão acima para extrair resumo e ações com Gemini Flash.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Action Buttons & Keyboard Hints Footer -->
+      <div class="pt-4 border-t border-obsidian-700/60 mt-4 space-y-3">
+        <!-- Big Yes / No Buttons -->
+        <div class="grid grid-cols-2 gap-3">
+          <button onclick="handleDecision('rejected')" class="flex items-center justify-center gap-2 bg-red-950/40 hover:bg-red-900/60 text-red-300 border border-red-800/60 py-3 rounded-xl font-bold text-sm transition shadow-lg active:scale-95">
+            <i class="fa-solid fa-xmark text-lg"></i>
+            <span>NÃO (Rejeitar)</span>
+            <span class="kbd ml-1">←</span>
+          </button>
+
+          <button onclick="handleDecision('approved')" class="flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-white py-3 rounded-xl font-bold text-sm transition shadow-lg shadow-emerald-900/30 active:scale-95">
+            <i class="fa-solid fa-check text-lg"></i>
+            <span>SIM (Aprovar)</span>
+            <span class="kbd ml-1 text-black font-bold">→</span>
+          </button>
+        </div>
+
+        <!-- Navigation Sub-bar -->
+        <div class="flex items-center justify-between text-[11px] text-zinc-400 px-1 font-mono">
+          <button onclick="prevItem()" class="hover:text-white flex items-center gap-1"><span class="kbd">Z</span> Desfazer / Voltar</button>
+          <button onclick="nextItem()" class="hover:text-white flex items-center gap-1">Pular <span class="kbd">P</span></button>
+          <span>Aprovar com <span class="kbd">Enter</span> ou <span class="kbd">S</span></span>
+        </div>
+      </div>
+
+    </aside>
+  </main>
+
+  <!-- Notification Toast -->
+  <div id="toast" class="fixed bottom-6 right-6 z-50 bg-zinc-800 text-white px-5 py-3 rounded-xl border border-zinc-700 shadow-2xl hidden flex items-center gap-3 text-xs">
+    <i id="toast-icon" class="fa-solid fa-check text-emerald-400"></i>
+    <span id="toast-text">Salvo</span>
+  </div>
+
+  <script>
+    let allScreenshots = [];
+    let filteredList = [];
+    let currentIndex = 0;
+    let vaultFolders = [];
+    let isAnalyzing = false;
+
+    async function init() {
+      try {
+        const [scRes, foldRes] = await Promise.all([
+          fetch('/api/screenshots'),
+          fetch('/api/folders')
+        ]);
+        allScreenshots = await scRes.json();
+        vaultFolders = await foldRes.json();
+
+        populateFoldersDropdown();
+        populateAppFilter();
+        applyFilter('ALL');
+
+        document.getElementById('loading').classList.add('hidden');
+        setupKeyboardListeners();
+      } catch (e) {
+        alert('Erro ao inicializar: ' + e.message);
+      }
+    }
+
+    function populateFoldersDropdown() {
+      const select = document.getElementById('edit-folder');
+      select.innerHTML = vaultFolders.map(f => `<option value="${f}">📁 ${f}</option>`).join('');
+    }
+
+    function populateAppFilter() {
+      const select = document.getElementById('filter-app');
+      const apps = {};
+      allScreenshots.forEach(s => apps[s.app] = (apps[s.app] || 0) + 1);
+      
+      Object.keys(apps).sort((a,b) => apps[b] - apps[a]).forEach(app => {
+        const opt = document.createElement('option');
+        opt.value = app;
+        opt.textContent = `${app} (${apps[app]})`;
+        select.appendChild(opt);
+      });
+    }
+
+    function onFilterChange() {
+      const app = document.getElementById('filter-app').value;
+      applyFilter(app);
+    }
+
+    function applyFilter(app) {
+      if (app === 'ALL') {
+        filteredList = allScreenshots;
+      } else {
+        filteredList = allScreenshots.filter(s => s.app === app);
+      }
+      
+      // Encontra o primeiro item ainda pendente de decisão
+      const firstPending = filteredList.findIndex(s => s.status === 'pending_analysis' || s.status === 'analyzed');
+      currentIndex = firstPending !== -1 ? firstPending : 0;
+      
+      updateStats();
+      displayCurrent();
+    }
+
+    function updateStats() {
+      const approved = allScreenshots.filter(s => s.status === 'approved').length;
+      const rejected = allScreenshots.filter(s => s.status === 'rejected').length;
+
+      const elApproved = document.getElementById('stat-approved');
+      if (elApproved) elApproved.textContent = approved;
+
+      const elRejected = document.getElementById('stat-rejected');
+      if (elRejected) elRejected.textContent = rejected;
+
+      const elSyncCount = document.getElementById('btn-sync-count');
+      if (elSyncCount) elSyncCount.textContent = approved;
+
+      const elCurrent = document.getElementById('current-idx');
+      if (elCurrent) elCurrent.textContent = filteredList.length > 0 ? currentIndex + 1 : 0;
+
+      const elTotal = document.getElementById('total-count');
+      if (elTotal) elTotal.textContent = filteredList.length;
+
+      const pct = filteredList.length > 0 ? ((currentIndex + 1) / filteredList.length) * 100 : 0;
+      const elBar = document.getElementById('progress-bar');
+      if (elBar) elBar.style.width = `${pct}%`;
+    }
+
+    function displayCurrent() {
+      if (filteredList.length === 0 || currentIndex >= filteredList.length) {
+        document.getElementById('empty-state').classList.remove('hidden');
+        return;
+      }
+      document.getElementById('empty-state').classList.add('hidden');
+
+      const item = filteredList[currentIndex];
+      updateStats();
+
+      // Atualiza imagem
+      const img = document.getElementById('main-img');
+      img.src = `/image?path=${encodeURIComponent(item.rel_path)}`;
+      document.getElementById('badge-app').textContent = item.app;
+      document.getElementById('badge-size').textContent = `${item.size_kb} KB`;
+
+      // Atualiza formulário
+      const analysis = item.analysis || {};
+      document.getElementById('edit-title').value = analysis.title || item.filename.replace(/\.[^/.]+$/, "");
+      
+      const folderSelect = document.getElementById('edit-folder');
+      folderSelect.value = analysis.folder || (vaultFolders.includes(item.app) ? item.app : "00 - Inbox");
+
+      document.getElementById('edit-tags').value = (analysis.tags || []).join(', ');
+
+      // Atualiza box de resumo
+      const summaryBox = document.getElementById('ai-summary-box');
+      const aiStatus = document.getElementById('ai-status-badge');
+
+      if (item.analysis) {
+        aiStatus.textContent = "Analisado com IA ✨";
+        aiStatus.className = "text-xs font-semibold px-2.5 py-0.5 rounded-full bg-purple-950 text-purple-300 border border-purple-700/50";
+        
+        let html = `<p class="leading-relaxed">${analysis.summary || 'Sem resumo disponível.'}</p>`;
+        if (analysis.action_items && analysis.action_items.length > 0) {
+          html += `<div class="mt-2 pt-2 border-t border-zinc-800 text-purple-300 font-mono text-[11px]">
+            <strong>⚡ Ações:</strong><br>${analysis.action_items.map(a => `• ${a}`).join('<br>')}
+          </div>`;
+        }
+        summaryBox.innerHTML = html;
+      } else {
+        aiStatus.textContent = "Aguardando Análise";
+        aiStatus.className = "text-xs font-medium px-2.5 py-0.5 rounded-full bg-zinc-800 text-zinc-400 border border-zinc-700";
+        summaryBox.innerHTML = `<p class="text-zinc-500 italic">Pressione <span class="kbd">Espaço</span> ou o botão acima para extrair título, categoria e resumo com Gemini Flash.</p>`;
+      }
+
+      // Selo de decisão se já foi julgado
+      const stamp = document.getElementById('decision-stamp');
+      const stampText = document.getElementById('stamp-text');
+      if (item.status === 'approved') {
+        stamp.classList.remove('hidden');
+        stampText.textContent = "APROVADO";
+        stampText.className = "text-5xl font-black uppercase tracking-widest px-8 py-3 rounded-2xl border-4 backdrop-blur-md border-emerald-500 text-emerald-400 bg-emerald-950/60 shadow-2xl";
+      } else if (item.status === 'rejected') {
+        stamp.classList.remove('hidden');
+        stampText.textContent = "REJEITADO";
+        stampText.className = "text-5xl font-black uppercase tracking-widest px-8 py-3 rounded-2xl border-4 backdrop-blur-md border-red-500 text-red-400 bg-red-950/60 shadow-2xl";
+      } else {
+        stamp.classList.add('hidden');
+      }
+    }
+
+    async function analyzeCurrent() {
+      if (isAnalyzing || filteredList.length === 0) return;
+      const item = filteredList[currentIndex];
+      isAnalyzing = true;
+
+      const btn = document.getElementById('btn-analyze-curr');
+      btn.innerHTML = `<i class="fa-solid fa-circle-notch fa-spin"></i> <span>Analisando...</span>`;
+      btn.disabled = true;
+
+      try {
+        const res = await fetch('/api/analyze', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({rel_path: item.rel_path})
+        });
+        const data = await res.json();
+        if (data.success) {
+          item.analysis = data.analysis;
+          item.status = item.status === 'pending_analysis' ? 'analyzed' : item.status;
+          displayCurrent();
+        } else {
+          showToast('Erro: ' + (data.error || 'Falha'), 'error');
+        }
+      } catch (e) {
+        showToast('Erro: ' + e.message, 'error');
+      } finally {
+        isAnalyzing = false;
+        btn.innerHTML = `<i class="fa-solid fa-sparkles"></i> <span>Analisar com IA <span class="kbd text-[10px] ml-1">Espaço</span></span>`;
+        btn.disabled = false;
+      }
+    }
+
+    async function handleDecision(decision) {
+      if (filteredList.length === 0) return;
+      const item = filteredList[currentIndex];
+
+      // Salva edições do formulário
+      if (!item.analysis) {
+        item.analysis = {
+          title: document.getElementById('edit-title').value,
+          folder: document.getElementById('edit-folder').value,
+          tags: document.getElementById('edit-tags').value.split(',').map(t => t.trim()).filter(Boolean),
+          summary: "Captura de tela salva diretamente."
+        };
+      } else {
+        item.analysis.title = document.getElementById('edit-title').value;
+        item.analysis.folder = document.getElementById('edit-folder').value;
+        item.analysis.tags = document.getElementById('edit-tags').value.split(',').map(t => t.trim()).filter(Boolean);
+      }
+
+      item.status = decision;
+
+      // Mostra selo visual rápido
+      const stamp = document.getElementById('decision-stamp');
+      const stampText = document.getElementById('stamp-text');
+      stamp.classList.remove('hidden');
+      if (decision === 'approved') {
+        stampText.textContent = "APROVADO";
+        stampText.className = "text-5xl font-black uppercase tracking-widest px-8 py-3 rounded-2xl border-4 backdrop-blur-md border-emerald-500 text-emerald-400 bg-emerald-950/60 shadow-2xl scale-110 transition";
+      } else {
+        stampText.textContent = "REJEITADO";
+        stampText.className = "text-5xl font-black uppercase tracking-widest px-8 py-3 rounded-2xl border-4 backdrop-blur-md border-red-500 text-red-400 bg-red-950/60 shadow-2xl scale-110 transition";
+      }
+
+      // Persiste no backend em segundo plano
+      fetch('/api/update_status', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          rel_path: item.rel_path,
+          status: decision,
+          analysis: item.analysis
+        })
+      });
+
+      // Avança para o próximo item em 180ms
+      setTimeout(() => {
+        if (currentIndex < filteredList.length - 1) {
+          currentIndex++;
+          displayCurrent();
+        } else {
+          updateStats();
+          document.getElementById('empty-state').classList.remove('hidden');
+        }
+      }, 180);
+    }
+
+    function prevItem() {
+      if (currentIndex > 0) {
+        currentIndex--;
+        displayCurrent();
+      }
+    }
+
+    function nextItem() {
+      if (currentIndex < filteredList.length - 1) {
+        currentIndex++;
+        displayCurrent();
+      }
+    }
+
+    async function syncApproved() {
+      const approvedCount = allScreenshots.filter(s => s.status === 'approved').length;
+      if (approvedCount === 0) {
+        showToast('Nenhum print aprovado ainda!', 'error');
+        return;
+      }
+
+      const btn = document.getElementById('btn-sync');
+      btn.innerHTML = `<i class="fa-solid fa-circle-notch fa-spin"></i> Subindo ${approvedCount}...`;
+      btn.disabled = true;
+
+      try {
+        const res = await fetch('/api/sync_approved', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'}
+        });
+        const data = await res.json();
+        if (data.success) {
+          showToast(`🚀 ${data.synced_count} notas criadas e sincronizadas com sucesso!`);
+          updateStats();
+        } else {
+          showToast('Erro ao sincronizar', 'error');
+        }
+      } catch (e) {
+        showToast('Erro: ' + e.message, 'error');
+      } finally {
+        btn.innerHTML = `<i class="fa-solid fa-cloud-arrow-up"></i> <span>Subir Aprovados no Obsidian (<span id="btn-sync-count">0</span>)</span>`;
+        btn.disabled = false;
+      }
+    }
+
+    function setupKeyboardListeners() {
+      window.addEventListener('keydown', (e) => {
+        // Se estiver digitando em um input de texto, não dispara atalhos de navegação
+        if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA') {
+          if (e.key === 'Escape') e.target.blur();
+          return;
+        }
+
+        // SIM / Aprovar
+        if (e.key === 'ArrowRight' || e.key === 's' || e.key === 'S' || e.key === 'y' || e.key === 'Y' || e.key === 'Enter') {
+          e.preventDefault();
+          handleDecision('approved');
+        }
+        // NÃO / Rejeitar
+        else if (e.key === 'ArrowLeft' || e.key === 'n' || e.key === 'N' || e.key === 'Delete' || e.key === 'Backspace') {
+          e.preventDefault();
+          handleDecision('rejected');
+        }
+        // Analisar com IA
+        else if (e.code === 'Space') {
+          e.preventDefault();
+          analyzeCurrent();
+        }
+        // Desfazer / Voltar
+        else if (e.key === 'z' || e.key === 'Z') {
+          e.preventDefault();
+          prevItem();
+        }
+        // Pular
+        else if (e.key === 'p' || e.key === 'P' || e.key === 'ArrowDown') {
+          e.preventDefault();
+          nextItem();
+        }
+      });
+    }
+
+    function showToast(text, type = 'success') {
+      const toast = document.getElementById('toast');
+      const icon = document.getElementById('toast-icon');
+      document.getElementById('toast-text').textContent = text;
+      icon.className = type === 'error' ? "fa-solid fa-circle-exclamation text-red-400" : "fa-solid fa-check text-emerald-400";
+      toast.classList.remove('hidden');
+      setTimeout(() => toast.classList.add('hidden'), 3500);
+    }
+
+    window.onload = init;
+  </script>
+</body>
+</html>
