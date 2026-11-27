@@ -6,6 +6,21 @@ from typing import Optional, Tuple
 
 import config
 
+VAULT_FOLDERS = [
+    "Gastronomia & Receitas",
+    "Compras & Brechós",
+    "Perfumes",
+    "Livros & Leituras",
+    "Cinema & Séries",
+    "Saúde Mental & Bem-estar",
+    "Trabalho & Carreira",
+    "IA & Tecnologia",
+    "Estudos & Referências",
+    "Jogos & Lazer",
+    "Finanças",
+    "00 - Inbox",
+]
+
 def sanitize_filename(title: str, max_len: int = 50) -> str:
     """Remove caracteres inválidos para nomes de arquivos no Windows."""
     clean = re.sub(r'[\\/*?:"<>|]', "", title)
@@ -15,21 +30,26 @@ def sanitize_filename(title: str, max_len: int = 50) -> str:
         clean = "Nota Sem Titulo"
     return clean[:max_len].strip()
 
-SYSTEM_PROMPT = """Você é um assistente pessoal de Segundo Cérebro (Second Brain) integrado ao Obsidian.
-Sua função é receber entradas (texto, transcrição de áudio, ou descrição de imagem) e transformá-las em uma nota estruturada para o Obsidian.
+SYSTEM_PROMPT = f"""Você é um assistente pessoal de Segundo Cérebro (Second Brain) integrado ao Obsidian.
+Sua função é receber entradas (texto, áudio, fotos, ou posts do Instagram com comentários) e transformá-las em notas altamente estruturadas.
+
+Se houver "Comentário do Usuário" ou instruções específicas, dê PRIORIDADE MÁXIMA a elas na estruturação das ações e do resumo!
+
+Escolha OBRIGATORIAMENTE uma destas pastas para o campo "folder":
+{json.dumps(VAULT_FOLDERS, ensure_ascii=False)}
 
 Responda SEMPRE em formato JSON com a seguinte estrutura:
-{
-  "title": "Título conciso e claro para a nota (máximo 6 palavras, sem pontuações proibidas em arquivos)",
-  "category": "ideia | tarefa | reuniao | referencia | pessoal | estudo",
+{{
+  "title": "Título conciso e claro (máximo 6 palavras, sem pontuação proibida em arquivos)",
+  "folder": "Uma das pastas listadas acima (ex: Gastronomia & Receitas, Compras & Brechós, etc.)",
   "tags": ["tag1", "tag2"],
+  "user_note": "O comentário ou observação que o usuário fez (se houver)",
   "summary": "Resumo objetivo em tópicos com os pontos principais",
   "action_items": [
-    "Item de ação 1 (se houver)",
-    "Item de ação 2"
+    "Item de ação ou tarefa extraída (se houver, especialmente se mencionado no comentário do usuário)"
   ],
-  "full_content": "Transcrição formatada, raciocínio detalhado ou texto original organizado com clareza em Markdown"
-}
+  "full_content": "Conteúdo detalhado, receita, endereço/localização, ou transcrição formatada em Markdown com links úteis"
+}}
 """
 
 def get_gemini_client():
@@ -40,10 +60,7 @@ def get_gemini_client():
         from google import genai
         return genai.Client(api_key=config.GEMINI_API_KEY)
     except ImportError:
-        raise ImportError(
-            "O pacote 'google-genai' não está instalado. "
-            "Execute: pip install google-genai"
-        )
+        raise ImportError("O pacote 'google-genai' não está instalado.")
 
 def process_with_gemini(
     content_type: str,
@@ -54,9 +71,8 @@ def process_with_gemini(
     from google.genai import types
 
     client = get_gemini_client()
-
     contents = []
-    
+
     if media_bytes and mime_type:
         media_part = types.Part.from_bytes(
             data=media_bytes,
@@ -66,14 +82,12 @@ def process_with_gemini(
 
     prompt = f"Analise a seguinte entrada ({content_type}):\n"
     if text_prompt:
-        prompt += f"Texto/Instrução adicional: {text_prompt}\n"
-    prompt += "\nEstruture as informações seguindo o formato JSON especificado nas instruções do sistema."
-    
+        prompt += f"{text_prompt}\n"
+    prompt += "\nEstruture as informações seguindo rigorosamente o formato JSON especificado nas instruções do sistema."
+
     contents.append(prompt)
 
-    # Lista de modelos para fallback caso um esteja congestionado (503)
     candidate_models = [config.GEMINI_MODEL, "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]
-    # Remove duplicados preservando ordem
     candidate_models = list(dict.fromkeys(candidate_models))
 
     last_error = None
@@ -117,7 +131,11 @@ def create_obsidian_note(
     attachment_rel_path: Optional[str] = None,
     attachment_bytes: Optional[bytes] = None,
     attachment_filename: Optional[str] = None,
-) -> Tuple[str, str]:
+    external_url: Optional[str] = None,
+) -> Tuple[str, str, str]:
+    """
+    Retorna (file_path_ou_repo_path, title, folder_name)
+    """
     now = datetime.now()
     date_str = now.strftime("%Y-%m-%d")
     time_str = now.strftime("%H:%M")
@@ -127,19 +145,20 @@ def create_obsidian_note(
     safe_title = sanitize_filename(title)
     filename = f"{date_str} - {safe_title}.md"
 
-    category = analysis.get("category", "inbox")
-    tags = analysis.get("tags", [])
-    if category not in tags:
-        tags.insert(0, category)
+    # Escolhe a pasta de destino
+    target_folder = analysis.get("folder", config.INBOX_SUBFOLDER)
+    if target_folder not in VAULT_FOLDERS:
+        target_folder = config.INBOX_SUBFOLDER
 
+    tags = analysis.get("tags", [])
     yaml_tags = "\n".join([f"  - {t.replace('#', '')}" for t in tags])
 
-    # Monta o corpo da nota Markdown
     md_lines = [
         "---",
         f"title: \"{title}\"",
         f"date: {date_str} {time_str}",
         f"type: {entry_type}",
+        f"folder: \"{target_folder}\"",
         "source: telegram",
         "tags:",
         yaml_tags,
@@ -147,15 +166,27 @@ def create_obsidian_note(
         f"# {title}\n",
     ]
 
+    # Comentário do Usuário (se houver)
+    user_note = analysis.get("user_note")
+    if user_note:
+        md_lines.append(f"> [!TIP] Minha Observação\n> {user_note}\n")
+
+    # Link Externo (Instagram, Artigo, etc.)
+    if external_url:
+        md_lines.append(f"🔗 **Link Original:** {external_url}\n")
+
+    # Anexo (Imagem ou Áudio)
     if attachment_rel_path:
         md_lines.append(f"> [!NOTE] Anexo Original\n> ![[{attachment_rel_path}]]\n")
 
+    # Resumo
     summary = analysis.get("summary")
     if summary:
         md_lines.append("## 📌 Resumo")
         md_lines.append(summary)
         md_lines.append("")
 
+    # Ações Acionáveis
     action_items = analysis.get("action_items", [])
     if action_items:
         md_lines.append("## ✅ Ações")
@@ -163,20 +194,20 @@ def create_obsidian_note(
             md_lines.append(f"- [ ] {item}")
         md_lines.append("")
 
+    # Conteúdo Detalhado
     full_content = analysis.get("full_content")
     if full_content:
-        md_lines.append("## 📝 Conteúdo Detalhado")
+        md_lines.append("## 📝 Detalhes")
         md_lines.append(full_content)
         md_lines.append("")
 
     content = "\n".join(md_lines)
     content_bytes = content.encode("utf-8")
 
-    # 1. Se estiver configurado para GitHub (Nuvem ou Sync Remoto)
+    # 1. Se estiver configurado para GitHub (Nuvem)
     if config.GITHUB_TOKEN:
         import github_service
 
-        # Se houver anexo, commita primeiro o anexo
         if attachment_bytes and attachment_filename:
             repo_attachment_path = f"{config.INBOX_SUBFOLDER}/attachments/{attachment_filename}"
             github_service.commit_file_to_github(
@@ -185,21 +216,22 @@ def create_obsidian_note(
                 commit_message=f"feat(attachment): add {attachment_filename} from telegram",
             )
 
-        repo_note_path = f"{config.INBOX_SUBFOLDER}/{filename}"
+        repo_note_path = f"{target_folder}/{filename}"
         github_service.commit_file_to_github(
             file_path_in_repo=repo_note_path,
             content_bytes=content_bytes,
-            commit_message=f"feat(inbox): add note '{title}' from telegram",
+            commit_message=f"feat({target_folder}): add '{title}' from telegram",
         )
-        return repo_note_path, title
+        return repo_note_path, title, target_folder
 
     # 2. Modo Local (disco da máquina)
-    inbox = config.get_inbox_path()
-    file_path = inbox / filename
+    dest_dir = config.OBSIDIAN_VAULT_PATH / target_folder
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    file_path = dest_dir / filename
 
     if file_path.exists():
         filename = f"{date_str} - {safe_title} ({timestamp_prefix}).md"
-        file_path = inbox / filename
+        file_path = dest_dir / filename
 
     file_path.write_text(content, encoding="utf-8")
-    return str(file_path), title
+    return str(file_path), title, target_folder
