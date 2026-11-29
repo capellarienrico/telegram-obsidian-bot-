@@ -1,5 +1,6 @@
 import logging
 import asyncio
+import traceback
 from datetime import datetime
 from pathlib import Path
 from telegram import Update
@@ -26,6 +27,15 @@ def is_user_allowed(user_id: int) -> bool:
     if not config.ALLOWED_TELEGRAM_USER_IDS:
         return False
     return user_id in config.ALLOWED_TELEGRAM_USER_IDS
+
+def format_error_detail(exc: Exception) -> str:
+    """Inclui arquivo e linha do último frame do traceback para facilitar diagnóstico."""
+    tb = traceback.extract_tb(exc.__traceback__)
+    if tb:
+        last = tb[-1]
+        filename = Path(last.filename).name
+        return f"{exc} ({filename}:{last.lineno} em {last.name})"
+    return str(exc)
 
 async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.effective_user
@@ -123,7 +133,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         except Exception as e:
             logger.exception("Erro ao processar Instagram:")
-            await status_msg.edit_text(f"❌ Erro ao processar post do Instagram: {str(e)}")
+            await status_msg.edit_text(f"❌ Erro ao processar post do Instagram: {format_error_detail(e)}")
             return
 
     # 2. Mensagem de texto normal
@@ -154,7 +164,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     except Exception as e:
         logger.exception("Erro ao processar texto:")
-        await status_msg.edit_text(f"❌ Erro ao criar nota: {str(e)}")
+        await status_msg.edit_text(f"❌ Erro ao criar nota: {format_error_detail(e)}")
 
 async def handle_voice_or_audio(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.effective_user
@@ -219,7 +229,7 @@ async def handle_voice_or_audio(update: Update, context: ContextTypes.DEFAULT_TY
 
     except Exception as e:
         logger.exception("Erro ao processar áudio:")
-        await status_msg.edit_text(f"❌ Erro ao processar áudio: {str(e)}")
+        await status_msg.edit_text(f"❌ Erro ao processar áudio: {format_error_detail(e)}")
 
 async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.effective_user
@@ -282,7 +292,7 @@ async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     except Exception as e:
         logger.exception("Erro ao processar imagem:")
-        await status_msg.edit_text(f"❌ Erro ao processar imagem: {str(e)}")
+        await status_msg.edit_text(f"❌ Erro ao processar imagem: {format_error_detail(e)}")
 
 def main():
     if not config.TELEGRAM_BOT_TOKEN:
