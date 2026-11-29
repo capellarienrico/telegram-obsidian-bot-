@@ -73,6 +73,8 @@ async def status_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(status_text, parse_mode=ParseMode.MARKDOWN)
 
 async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message:
+        return
     user = update.effective_user
     if not is_user_allowed(user.id):
         await update.message.reply_text(f"🔒 Não autorizado. Seu ID: `{user.id}`", parse_mode=ParseMode.MARKDOWN)
